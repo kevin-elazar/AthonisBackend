@@ -243,6 +243,20 @@ export class DriverRoutesService {
     const occurredAt = this.occurredAt(dto, route);
 
     if (route.status === 'planned') {
+      // Uma rota por vez para o mesmo motorista: o app só acompanha um trajeto.
+      const outra = await this.routeRepository.findOne({
+        where: {
+          id_company: route.id_company,
+          driver_id: route.driver_id,
+          status: 'active',
+          route_id: Not(routeId),
+        },
+      });
+      if (outra) {
+        throw new ConflictException(
+          `A rota #${outra.route_id} ainda está em andamento. Encerre ou cancele essa rota antes de iniciar outra.`,
+        );
+      }
       await this.routesService.start(routeId);
       await this.routeRepository.update({ route_id: routeId }, { started_at: occurredAt });
     } else if (route.status !== 'active') {

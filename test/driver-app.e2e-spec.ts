@@ -224,6 +224,22 @@ describe('Aplicativo do entregador (e2e)', () => {
       expect(Number(eventos[0].total)).toBe(1);
     });
 
+    it('não inicia uma segunda rota com outra em andamento', async () => {
+      // A rota da Ana já foi iniciada no primeiro teste deste bloco.
+      const outra = await seedRoute(dataSource, anaDriverId, 1);
+      const token = await getAuthToken(app, ana);
+
+      const res = await http()
+        .post(`/driver/routes/${outra.route.route_id}/start`)
+        .set('Authorization', `Bearer ${token}`)
+        .send(evento())
+        .expect(409);
+
+      expect(res.body.message).toBe(
+        `A rota #${rotaDaAna.route_id} ainda está em andamento. Encerre ou cancele essa rota antes de iniciar outra.`,
+      );
+    });
+
     it('recusa o corpo sem identificador do evento', async () => {
       const token = await getAuthToken(app, ana);
 

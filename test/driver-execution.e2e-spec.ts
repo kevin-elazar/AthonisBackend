@@ -41,6 +41,10 @@ describe('Execução da rota pelo aplicativo (e2e)', () => {
 
   /** Uma rota nova por cenário, para um teste não depender do estado deixado por outro. */
   const novaRota = async (stops = 3, extra: Partial<Route> = {}) => {
+    // Uma rota em andamento por motorista: cada cenário começa com o anterior encerrado.
+    await dataSource
+      .getRepository(Route)
+      .update({ driver_id: driverId, status: 'active' }, { status: 'completed' });
     const { route, orders } = await seedRoute(dataSource, driverId, stops, extra);
     return { route, orders, base: `/driver/routes/${route.route_id}` };
   };
