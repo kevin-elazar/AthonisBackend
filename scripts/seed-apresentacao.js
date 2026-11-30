@@ -407,6 +407,8 @@ async function main() {
         ]);
 
         const ids = rota.pedidos.map((i) => pedidoIds[i]);
+        // A janela do pedido precisa caber no horário da operação usado nesta otimização.
+        await q('UPDATE "order" SET delivery_window = $1 WHERE order_id = ANY($2::int[])', [`${inicio} - ${fim.slice(0, 2)}:00`, ids]);
         const resultado = await escritorio.otimizacao.optimizeRoutes(ids, dia);
         const [{ route_id: routeId }] = await q(
           `SELECT route_id FROM route WHERE id_company = $1 ORDER BY route_id DESC LIMIT 1`,
@@ -417,7 +419,7 @@ async function main() {
         if (rota.inicio) {
           await q('UPDATE route SET created_at = $1 WHERE route_id = $2', [criadaEm, routeId]);
           await q(
-            'UPDATE optimized_route_history SET created_at = $1 WHERE history_id = (SELECT history_id FROM route WHERE route_id = $2)',
+            'UPDATE optimized_route_history SET created_at = $1 WHERE id = (SELECT history_id FROM route WHERE route_id = $2)',
             [criadaEm, routeId],
           );
         }
