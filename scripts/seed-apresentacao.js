@@ -456,6 +456,10 @@ async function main() {
     const deposito = { lat: Number(empresa.depot_latitude), lng: Number(empresa.depot_longitude) };
     const inicioOriginal = empresa.operation_start_time;
     const fimOriginal = empresa.operation_end_time;
+    const paradaOriginal = empresa.stop_duration_minutes;
+    // 10 paradas com o tempo por parada da empresa não cabem no horário: na
+    // simulação o atendimento leva de 4 a 9 min, então a previsão usa 8.
+    await q('UPDATE company SET stop_duration_minutes = 8 WHERE id_company = $1', [EMPRESA]);
 
     // Início da rota D: a próxima hora cheia, ou o que for informado.
     const agora = Date.now();
@@ -470,7 +474,7 @@ async function main() {
         // rota sair prevista para a hora em que foi feita, o início é ajustado
         // durante a otimização dela e volta ao original no fim.
         const [h] = inicio.split(':').map(Number);
-        const fim = `${String(Math.min(h + 5, 23)).padStart(2, '0')}:59`;
+        const fim = `${String(Math.min(h + 7, 23)).padStart(2, '0')}:59`;
         await q('UPDATE company SET operation_start_time = $1, operation_end_time = $2 WHERE id_company = $3', [
           inicio,
           fim,
@@ -591,11 +595,10 @@ async function main() {
         );
       }
     } finally {
-      await q('UPDATE company SET operation_start_time = $1, operation_end_time = $2 WHERE id_company = $3', [
-        inicioOriginal,
-        fimOriginal,
-        EMPRESA,
-      ]);
+      await q(
+        'UPDATE company SET operation_start_time = $1, operation_end_time = $2, stop_duration_minutes = $3 WHERE id_company = $4',
+        [inicioOriginal, fimOriginal, paradaOriginal, EMPRESA],
+      );
     }
 
     console.log('\n' + resumo.join('\n'));
