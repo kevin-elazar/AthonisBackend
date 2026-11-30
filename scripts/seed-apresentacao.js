@@ -114,7 +114,7 @@ const PEDIDOS = ENDERECOS.map((_, i) => ({
   titulo: PRODUTOS[i % PRODUTOS.length][0],
   urgencia: PRODUTOS[i % PRODUTOS.length][1],
   nf: `NF ${10421 + i}`,
-  qtd: 5 + ((i * 7) % 30),
+  qtd: 1 + (i % 4),
   valor: 480 + ((i * 397) % 3200),
 }));
 
@@ -501,7 +501,10 @@ async function main() {
           if (paradas[x - 1] && paradas[y - 1]) [paradas[x - 1], paradas[y - 1]] = [paradas[y - 1], paradas[x - 1]];
         }
         const deFora = ids.filter((id) => !paradas.some((s) => s.order_id === id));
-        if (deFora.length) console.log(`Rota ${rota.nome}: a otimização deixou de fora os pedidos ${deFora.join(', ')}.`);
+        if (deFora.length) {
+          const motivos = (resultado.unassignedOrders ?? []).map((u) => `#${u.orderId}: ${u.reason}`).join('; ');
+          console.log(`Rota ${rota.nome}: a otimização deixou de fora ${deFora.join(', ')} (${motivos}).`);
+        }
         resumo.push(`Rota ${rota.nome} = #${routeId}: ${paradas.length} paradas`);
 
         if (!rota.inicio) {
