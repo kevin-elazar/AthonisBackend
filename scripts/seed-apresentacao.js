@@ -4,12 +4,13 @@
  *
  * O que fica na empresa (só ela; as outras não são lidas nem alteradas):
  *   - 1 motorista (o do login do aplicativo) e 1 veículo;
- *   - 5 clientes e 5 pedidos em Jaraguá do Sul, para hoje;
- *   - rota A, concluída: uma entrega feita e uma não feita (cliente ausente);
- *   - rota B, concluída: uma entrega feita, a 2ª tentativa do mesmo pedido
- *     (loja fechada) e uma parada de 18 min fora do trajeto, longe das entregas;
+ *   - 37 clientes e pedidos em Jaraguá do Sul, para hoje, 10 paradas por rota;
+ *   - rota A, concluída: entregas, um cliente ausente (1ª tentativa de um
+ *     pedido) e um endereço não encontrado;
+ *   - rota B, concluída: entregas, a 2ª tentativa daquele pedido (loja
+ *     fechada), mercadoria avariada e 18 min parado fora do trajeto;
  *   - rota C, concluída: paradas visitadas fora da ordem, a 3ª tentativa
- *     daquele pedido (recusado) e outra entrega não feita;
+ *     daquele pedido (recusado) e outras duas não entregues;
  *   - rota D, planejada: para o motorista iniciar ao vivo.
  *
  * Os serviços da API fazem o trabalho (cadastro, otimização no Google, saída,
@@ -47,55 +48,125 @@ const exigir = (relativo) => require(path.join(DIST, relativo));
 
 // --------------------------------------------------------------- cenário
 
-const CLIENTES = [
-  { nome: 'Móveis Rio Molha Ltda', fantasia: 'Móveis Rio Molha', rua: 'Rua Walter Marquardt', numero: '1548', bairro: 'Barra do Rio Molha', cep: '89259-565' },
-  { nome: 'Marcenaria Baependi Ltda', fantasia: 'Marcenaria Baependi', rua: 'Rua Bernardo Dornbusch', numero: '2155', bairro: 'Baependi', cep: '89256-000' },
-  { nome: 'Planejados Amizade Ltda', fantasia: 'Planejados Amizade', rua: 'Rua Roberto Ziemann', numero: '2600', bairro: 'Amizade', cep: '89255-300' },
-  { nome: 'Cozinhas Figueira Ltda', fantasia: 'Cozinhas Figueira', rua: 'Rua José Theodoro Ribeiro', numero: '1500', bairro: 'Ilha da Figueira', cep: '89258-000' },
-  { nome: 'Estofados Centro Ltda', fantasia: 'Estofados Centro', rua: 'Rua Epitácio Pessoa', numero: '1081', bairro: 'Centro', cep: '89251-100' },
+/** Endereços de Jaraguá do Sul: [rua, número, bairro, CEP]. */
+const ENDERECOS = [
+  ['Rua Epitácio Pessoa', '1081', 'Centro', '89251-100'], // 0: o pedido das 3 tentativas
+  ['Rua Walter Marquardt', '1548', 'Barra do Rio Molha', '89259-565'],
+  ['Rua Bernardo Dornbusch', '2155', 'Baependi', '89256-000'],
+  ['Rua Roberto Ziemann', '2600', 'Amizade', '89255-300'],
+  ['Rua Max Wilhelm', '150', 'Czerniewicz', '89255-000'],
+  ['Rua Arthur Gumz', '640', 'Rau', '89254-000'],
+  ['Rua Francisco Hruschka', '990', 'Jaraguá Esquerdo', '89253-000'],
+  ['Rua Expedicionário Antônio Carlos Ferreira', '410', 'Nova Brasília', '89252-000'],
+  ['Rua Ângelo Rubini', '1730', 'Barra do Rio Cerro', '89260-000'],
+  ['Rua Joinville', '3100', 'Vila Lalau', '89256-500'],
+  ['Avenida Marechal Deodoro da Fonseca', '1500', 'Centro', '89251-700'],
+  ['Rua Barão do Rio Branco', '320', 'Centro', '89251-400'],
+  ['Rua Presidente Epitácio Pessoa', '2850', 'Vila Lenzi', '89252-300'],
+  ['Rua Manoel Francisco da Costa', '4300', 'João Pessoa', '89257-000'],
+  ['Rua José Theodoro Ribeiro', '2050', 'Ilha da Figueira', '89258-000'],
+  ['Rua Reinoldo Rau', '600', 'Centro', '89251-600'],
+  ['Avenida Prefeito Waldemar Grubba', '2500', 'Vila Lalau', '89256-500'],
+  ['Rua Walter Marquardt', '2900', 'Barra do Rio Molha', '89259-565'],
+  ['Rua Bernardo Dornbusch', '880', 'Baependi', '89256-000'],
+  ['Rua José Theodoro Ribeiro', '1500', 'Ilha da Figueira', '89258-000'], // 19: falha na C, volta na D
+  ['Rua Joinville', '1800', 'Vila Nova', '89259-300'],
+  ['Rua Roberto Ziemann', '400', 'Amizade', '89255-300'],
+  ['Rua Max Wilhelm', '1200', 'Baependi', '89256-000'],
+  ['Rua Arthur Gumz', '1500', 'Vila Nova', '89259-000'],
+  ['Rua Ângelo Rubini', '900', 'Barra do Rio Cerro', '89260-000'],
+  ['Avenida Marechal Deodoro da Fonseca', '400', 'Centro', '89251-700'],
+  ['Rua Francisco Hruschka', '300', 'Água Verde', '89254-500'],
+  ['Rua Presidente Epitácio Pessoa', '760', 'Centro', '89251-100'],
+  ['Rua Manoel Francisco da Costa', '1700', 'João Pessoa', '89257-000'],
+  ['Avenida Prefeito Waldemar Grubba', '900', 'Baependi', '89256-500'],
+  ['Rua Expedicionário Antônio Carlos Ferreira', '1300', 'Nova Brasília', '89252-000'],
+  ['Rua Barão do Rio Branco', '1100', 'Centro', '89251-400'],
+  ['Rua Reinoldo Rau', '1400', 'Centro', '89251-600'],
+  ['Rua Joinville', '4200', 'Vila Lalau', '89256-500'],
+  ['Rua Walter Marquardt', '600', 'Vila Nova', '89259-565'],
+  ['Rua José Theodoro Ribeiro', '900', 'Ilha da Figueira', '89258-000'],
+  ['Rua Bernardo Dornbusch', '3000', 'Baependi', '89256-000'],
 ];
 
-const PEDIDOS = [
-  { titulo: 'Dobradiças e corrediças', nf: 'NF 10421', qtd: 40, valor: 1890, urgencia: 'normal' },
-  { titulo: 'Puxadores linha premium', nf: 'NF 10422', qtd: 120, valor: 2640, urgencia: 'high' },
-  { titulo: 'Fechaduras para armário', nf: 'NF 10423', qtd: 60, valor: 1320, urgencia: 'normal' },
-  { titulo: 'Trilhos para porta de correr', nf: 'NF 10424', qtd: 25, valor: 2150, urgencia: 'normal' },
-  { titulo: 'Ferragens para cozinha', nf: 'NF 10425', qtd: 80, valor: 3480, urgencia: 'critical' },
+const NOMES = [
+  'Estofados Centro', 'Móveis Rio Molha', 'Marcenaria Baependi', 'Planejados Amizade', 'Armários Czerniewicz',
+  'Marcenaria Rau', 'Móveis Jaraguá Esquerdo', 'Decor Nova Brasília', 'Madeiras Rio Cerro', 'Cozinhas Vila Lalau',
+  'Móveis Deodoro', 'Ateliê Rio Branco', 'Planejados Vila Lenzi', 'Marcenaria João Pessoa', 'Interiores Figueira',
+  'Casa & Armário', 'Móveis Grubba', 'Marcenaria Molha', 'Design Baependi', 'Cozinhas Figueira',
+  'Móveis Vila Nova', 'Estofaria Amizade', 'Dormitórios Wilhelm', 'Painéis Gumz', 'Marcenaria Rubini',
+  'Móveis Centro Sul', 'Ambientes Água Verde', 'Loja do Marceneiro', 'Planejados Costa', 'Ferragens Lalau',
+  'Móveis Ferreira', 'Closet Rio Branco', 'Marcenaria Reinoldo', 'Cozinhas Joinville', 'Armários Marquardt',
+  'Móveis Ilha', 'Planejados Dornbusch',
 ];
 
-/** Índices em PEDIDOS. O 4 (Estofados Centro) é o das três tentativas. */
+const PRODUTOS = [
+  ['Ferragens para cozinha', 'critical'], ['Dobradiças e corrediças', 'normal'], ['Puxadores linha premium', 'high'],
+  ['Fechaduras para armário', 'normal'], ['Trilhos para porta de correr', 'normal'], ['Kit de parafusos e buchas', 'low'],
+  ['Pistões a gás', 'normal'], ['Corrediças telescópicas', 'high'], ['Perfis de alumínio', 'normal'],
+  ['Pés niveladores', 'low'], ['Cabideiros para closet', 'normal'], ['Sistema basculante', 'high'],
+];
+
+const CLIENTES = ENDERECOS.map(([rua, numero, bairro, cep], i) => ({
+  nome: `${NOMES[i]} Ltda`, fantasia: NOMES[i], rua, numero, bairro, cep,
+}));
+const PEDIDOS = ENDERECOS.map((_, i) => ({
+  titulo: PRODUTOS[i % PRODUTOS.length][0],
+  urgencia: PRODUTOS[i % PRODUTOS.length][1],
+  nf: `NF ${10421 + i}`,
+  qtd: 5 + ((i * 7) % 30),
+  valor: 480 + ((i * 397) % 3200),
+}));
+
+const RECEBEDORES = [
+  'Recebido por Marcos, no almoxarifado.', 'Conferido e assinado pela Júlia (compras).', 'Entregue ao porteiro, Sr. Antônio.',
+  'Recebido pelo proprietário.', 'Deixado na recepção, com a Carla.', 'Conferido volume a volume com o encarregado.',
+  'Recebido pela Fernanda (financeiro).', 'Descarregado na doca 2.',
+];
+
+const faixa = (de, ate) => Array.from({ length: ate - de + 1 }, (_, k) => de + k);
+
+/**
+ * Índices em ENDERECOS. O 0 tenta 3 vezes (A, B e C) sem sucesso; o 19 falha
+ * na C e volta na D. Parada que não está em `falhas` é entregue.
+ */
 const ROTAS = [
   {
     nome: 'A',
-    inicio: '08:00',
-    pedidos: [0, 4],
-    paradas: {
-      0: { resultado: 'delivered', notas: 'Recebido por Marcos, no almoxarifado.' },
-      4: { resultado: 'failed', tipo: 'customer_absent', notas: 'Ninguém atendeu. Liguei duas vezes, sem resposta.' },
+    inicio: '07:30',
+    pedidos: [0, ...faixa(1, 9)],
+    falhas: {
+      0: { tipo: 'customer_absent', notas: 'Ninguém atendeu. Liguei duas vezes, sem resposta.' },
+      6: { tipo: 'address_not_found', notas: 'O número não existe nesta rua; o cliente não atendeu para confirmar.' },
     },
   },
   {
     nome: 'B',
-    inicio: '10:15',
-    pedidos: [1, 4],
-    // Antes da 2ª parada, 18 min parado num lugar fora do caminho.
-    ocioso: { antesDaParada: 2, minutos: 18, desvioM: 1600 },
-    paradas: {
-      1: { resultado: 'delivered', notas: 'Conferido e assinado pela Júlia (compras).' },
-      4: { resultado: 'failed', tipo: 'closed_establishment', notas: 'Loja fechada, com aviso de "volto logo".' },
+    inicio: '11:00',
+    pedidos: [0, ...faixa(10, 18)],
+    // Antes da 5ª parada, 18 min parado num lugar fora do caminho.
+    ocioso: { antesDaParada: 5, minutos: 18, desvioM: 1600 },
+    falhas: {
+      0: { tipo: 'closed_establishment', notas: 'Loja fechada, com aviso de "volto logo".' },
+      14: { tipo: 'damaged_goods', notas: 'Caixa amassada no transporte; o cliente não aceitou.' },
     },
   },
   {
     nome: 'C',
-    inicio: '14:00',
-    pedidos: [3, 4],
-    foraDeOrdem: true,
-    paradas: {
-      3: { resultado: 'failed', tipo: 'customer_absent', notas: 'Responsável não estava. Pediram para voltar outro dia.' },
-      4: { resultado: 'failed', tipo: 'refused', notas: 'Cliente recusou: disse que a entrega passou do prazo combinado.' },
+    inicio: '14:30',
+    pedidos: [0, 19, ...faixa(20, 27)],
+    // Posições (1 = primeira) trocadas na hora de visitar.
+    trocas: [
+      [3, 4],
+      [7, 8],
+    ],
+    falhas: {
+      0: { tipo: 'refused', notas: 'Cliente recusou: disse que a entrega passou do prazo combinado.' },
+      19: { tipo: 'customer_absent', notas: 'Responsável não estava. Pediram para voltar outro dia.' },
+      24: { tipo: 'access_restricted', notas: 'Condomínio industrial não liberou a entrada do caminhão.' },
     },
   },
-  { nome: 'D', inicio: null, pedidos: [2, 3] },
+  { nome: 'D', inicio: null, pedidos: [19, ...faixa(28, 36)] },
 ];
 
 const PING_S = 15;
@@ -342,10 +413,10 @@ async function main() {
       const cliente = await escritorio.clientes.create({
         name: c.nome,
         trade_name: c.fantasia,
-        document: cnpj(`8325417${i}000${i + 1}`.slice(0, 12)),
+        document: cnpj(`83${String(100000 + i * 7)}0001`),
         type: 'J',
         email: `contato${i + 1}@exemplo.com.br`,
-        phone: `(47) 3370-10${i}${i}`,
+        phone: `(47) 3370-${String(1000 + i * 37).slice(-4)}`,
         street: c.rua,
         number: c.numero,
         neighborhood: c.bairro,
@@ -357,7 +428,7 @@ async function main() {
       const pedido = await escritorio.pedidos.create({
         client_id: cliente.client_id,
         title: p.titulo,
-        description: `Pedido de ${p.qtd} itens para ${c.fantasia}`,
+        description: `${p.qtd} volumes para ${c.fantasia}`,
         invoice_number: p.nf,
         urgency: p.urgencia,
         quantity: p.qtd,
@@ -399,7 +470,7 @@ async function main() {
         // rota sair prevista para a hora em que foi feita, o início é ajustado
         // durante a otimização dela e volta ao original no fim.
         const [h] = inicio.split(':').map(Number);
-        const fim = `${String(Math.min(h + 4, 23)).padStart(2, '0')}:59`;
+        const fim = `${String(Math.min(h + 5, 23)).padStart(2, '0')}:59`;
         await q('UPDATE company SET operation_start_time = $1, operation_end_time = $2 WHERE id_company = $3', [
           inicio,
           fim,
@@ -408,7 +479,7 @@ async function main() {
 
         const ids = rota.pedidos.map((i) => pedidoIds[i]);
         // A janela do pedido precisa caber no horário da operação usado nesta otimização.
-        await q('UPDATE "order" SET delivery_window = $1 WHERE order_id = ANY($2::int[])', [`${inicio} - ${fim.slice(0, 2)}:00`, ids]);
+        await q('UPDATE "order" SET delivery_window = $1 WHERE order_id = ANY($2::int[])', [`${inicio} - ${fim}`, ids]);
         const resultado = await escritorio.otimizacao.optimizeRoutes(ids, dia);
         const [{ route_id: routeId }] = await q(
           `SELECT route_id FROM route WHERE id_company = $1 ORDER BY route_id DESC LIMIT 1`,
@@ -426,8 +497,12 @@ async function main() {
 
         const visao = await celular.app.findOne(routeId);
         let paradas = [...visao.stops].sort((a, b) => a.stop_sequence - b.stop_sequence);
-        if (rota.foraDeOrdem) paradas = paradas.reverse();
-        resumo.push(`Rota ${rota.nome} = #${routeId} (${paradas.map((s) => s.title).join(' → ')})`);
+        for (const [x, y] of rota.trocas ?? []) {
+          if (paradas[x - 1] && paradas[y - 1]) [paradas[x - 1], paradas[y - 1]] = [paradas[y - 1], paradas[x - 1]];
+        }
+        const deFora = ids.filter((id) => !paradas.some((s) => s.order_id === id));
+        if (deFora.length) console.log(`Rota ${rota.nome}: a otimização deixou de fora os pedidos ${deFora.join(', ')}.`);
+        resumo.push(`Rota ${rota.nome} = #${routeId}: ${paradas.length} paradas`);
 
         if (!rota.inicio) {
           console.log(`Rota ${rota.nome} #${routeId}: planejada para ${inicio}, aguardando o motorista.`);
@@ -470,14 +545,15 @@ async function main() {
           t += dTrecho;
 
           await celular.app.arrive(routeId, parada.order_id, evento({}, destino));
-          const atendimento = (6 + Math.round(sorte() * 6)) * 60000;
+          const atendimento = (4 + Math.round(sorte() * 5)) * 60000;
           pings.push(...parado(destino, t, atendimento));
           t += atendimento;
 
           const indice = pedidoIds.indexOf(parada.order_id);
-          const plano = rota.paradas[indice];
-          if (plano.resultado === 'delivered') {
-            await celular.app.deliver(routeId, parada.order_id, evento({ notes: plano.notas }, destino));
+          const plano = rota.falhas[indice];
+          if (!plano) {
+            const notas = RECEBEDORES[indice % RECEBEDORES.length];
+            await celular.app.deliver(routeId, parada.order_id, evento({ notes: notas }, destino));
           } else {
             await celular.app.fail(
               routeId,
