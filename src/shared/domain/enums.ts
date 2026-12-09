@@ -75,6 +75,16 @@ export const ROUTE_EVENT_TYPES = [
 ] as const;
 export type RouteEventType = (typeof ROUTE_EVENT_TYPES)[number];
 
+/**
+ * Quem originou o registro de campo.
+ * - manual: o entregador tocou no botão;
+ * - auto: o aplicativo registrou sozinho (chegada detectada pelo GPS);
+ * - suggested: o entregador confirmou um horário sugerido pelo aplicativo
+ *   (a baixa feita depois de sair do endereço usa a hora em que ele saiu).
+ */
+export const EVENT_SOURCES = ['manual', 'auto', 'suggested'] as const;
+export type EventSource = (typeof EVENT_SOURCES)[number];
+
 /** Motivos de uma parada não entregue. */
 export const OCCURRENCE_TYPES = [
   'customer_absent',

@@ -16,6 +16,17 @@ export interface StopExecution {
   /** Da chegada até a entrega ou ocorrência. */
   service_min: number | null;
   occurrence_type: string | null;
+  /** Primeira leitura de GPS no raio do endereço (prova da chegada, mesmo sem toque). */
+  detected_arrival?: string | null;
+  /** Última leitura de GPS no endereço antes de sair. */
+  detected_departure?: string | null;
+  /**
+   * De onde veio a chegada usada: manual (toque), auto (registrada pelo app),
+   * detected (só o rastro de GPS) ou null (sem chegada; vale a baixa).
+   */
+  arrival_source?: string | null;
+  /** manual ou suggested (baixa com o horário de saída sugerido pelo app). */
+  completion_source?: string | null;
 }
 
 /**

@@ -1,5 +1,7 @@
 import {
   computeRouteMetrics,
+  detectStopVisits,
+  pickStopVisit,
   haversineMeters,
   idleTimeMs,
   longestIncreasingSubsequenceLength,
@@ -317,6 +319,105 @@ describe('route-metrics.calculator', () => {
       [[1, 1, 1], 1],
     ])('%j → %i', (values, esperado) => {
       expect(longestIncreasingSubsequenceLength(values as number[])).toBe(esperado);
+    });
+  });
+
+  describe('chegada e saída detectadas pelo GPS', () => {
+    // Parada 1 km ao norte da origem.
+    const PARADA = { latitude: -26.5 + 1000 / GRAU_M, longitude: -49.0 };
+    /** Vai até a parada, fica `minutosLa` e segue para o norte. Um ponto a cada 30 s. */
+    const visita = (chegaEm: number, minutosLa: number) => [
+      ponto(chegaEm - 2, 0),
+      ponto(chegaEm - 1, 500),
+      ponto(chegaEm, 990),
+      ...Array.from({ length: minutosLa * 2 }, (_, i) => ponto(chegaEm + (i + 1) * 0.5, 1000 + (i % 2) * 8)),
+      ponto(chegaEm + minutosLa + 1, 1500),
+      ponto(chegaEm + minutosLa + 2, 2000),
+    ];
+
+    it('marca a primeira leitura no raio e a última antes de sair', () => {
+      const visitas = detectStopVisits(visita(10, 6), PARADA);
+      expect(visitas).toHaveLength(1);
+      expect(visitas[0].arrival).toEqual(em(10));
+      expect(visitas[0].departure).toEqual(em(16));
+    });
+
+    it('passar em frente não é chegar', () => {
+      const passou = [ponto(0, 0), ponto(1, 980), ponto(1.5, 1020), ponto(2, 1500)];
+      expect(detectStopVisits(passou, PARADA)).toEqual([]);
+    });
+
+    it('oscilação na borda do raio não abre uma segunda visita', () => {
+      // Dentro (≤ 60 m), na faixa entre os raios (80 m) e dentro de novo.
+      const rastro = [ponto(0, 0), ponto(1, 1000), ponto(1.5, 1080), ponto(2, 1000), ponto(3, 1000), ponto(4, 2000)];
+      const visitas = detectStopVisits(rastro, PARADA);
+      expect(visitas).toHaveLength(1);
+      expect(visitas[0].departure).toEqual(em(3));
+    });
+
+    it('leitura com precisão ruim não conta', () => {
+      const ruim = visita(10, 6).map((p) => ({ ...p, accuracy_m: 200 }));
+      expect(detectStopVisits(ruim, PARADA)).toEqual([]);
+    });
+
+    it('duas visitas ao mesmo endereço: vale a que contém a baixa', () => {
+      const visitas = detectStopVisits([...visita(10, 3), ...visita(40, 5)], PARADA);
+      expect(visitas).toHaveLength(2);
+      expect(pickStopVisit(visitas, em(43))?.arrival).toEqual(em(40));
+      expect(pickStopVisit(visitas, em(12))?.arrival).toEqual(em(10));
+      // Sem baixa, a mais longa.
+      expect(pickStopVisit(visitas, null)?.arrival).toEqual(em(40));
+    });
+
+    it('sem "cheguei", a chegada detectada vira a chegada real e o atendimento é medido', () => {
+      const result = computeRouteMetrics(
+        base({
+          stops: [
+            { order_id: 1, status: 'delivered', planned_sequence: 1, planned_arrival: em(8).toISOString(), ...PARADA },
+          ],
+          events: [{ order_id: 1, type: 'delivered', occurred_at: em(15) }],
+          pings: visita(10, 6),
+        }),
+      );
+      const parada = result.stops[0];
+      expect(parada.actual_arrival).toBe(em(10).toISOString());
+      expect(parada.detected_arrival).toBe(em(10).toISOString());
+      expect(parada.detected_departure).toBe(em(16).toISOString());
+      expect(parada.arrival_source).toBe('detected');
+      expect(parada.completion_source).toBe('manual');
+      expect(parada.service_min).toBe(5);
+      expect(parada.delay_min).toBe(2);
+      // O tempo no endereço é atendimento, não ociosidade.
+      expect(result.idle_time_min).toBe(0);
+    });
+
+    it('o toque do entregador prevalece e a origem fica registrada', () => {
+      const result = computeRouteMetrics(
+        base({
+          stops: [{ order_id: 1, status: 'delivered', planned_sequence: 1, planned_arrival: null, ...PARADA }],
+          events: [
+            { order_id: 1, type: 'arrived', occurred_at: em(10.5), source: 'auto' },
+            { order_id: 1, type: 'delivered', occurred_at: em(16), source: 'suggested' },
+          ],
+          pings: visita(10, 6),
+        }),
+      );
+      const parada = result.stops[0];
+      expect(parada.actual_arrival).toBe(em(10.5).toISOString());
+      expect(parada.arrival_source).toBe('auto');
+      expect(parada.completion_source).toBe('suggested');
+      expect(parada.detected_arrival).toBe(em(10).toISOString());
+    });
+
+    it('parada sem coordenadas não tem detecção', () => {
+      const result = computeRouteMetrics(
+        base({
+          stops: [{ order_id: 1, status: 'planned', planned_sequence: 1, planned_arrival: null }],
+          pings: visita(10, 6),
+        }),
+      );
+      expect(result.stops[0].detected_arrival).toBeNull();
+      expect(result.stops[0].arrival_source).toBeNull();
     });
   });
 });

@@ -31,11 +31,29 @@ export const MIN_IDLE_MS = 2 * 60 * 1000;
 /** Sem leitura por mais tempo que isto, não dá para afirmar o que o veículo fazia. */
 export const MAX_PING_GAP_MS = 5 * 60 * 1000;
 
+/**
+ * Raio em volta do endereço da parada dentro do qual o veículo "chegou".
+ * Cobre a precisão do GPS na cidade e o carro estacionado na esquina.
+ */
+export const ARRIVAL_RADIUS_M = 60;
+
+/** Passar pela frente não é chegar: precisa ficar no raio pelo menos isto. */
+export const MIN_DWELL_MS = 60 * 1000;
+
+/**
+ * Raio de saída, maior que o de chegada: o GPS parado oscila e, com um raio
+ * só, uma leitura na borda "sairia" e "chegaria" de novo.
+ */
+export const DEPARTURE_RADIUS_M = 100;
+
 export interface MetricsStopInput {
   order_id: number;
   status: string;
   planned_sequence: number | null;
   planned_arrival: string | null;
+  /** Coordenadas do endereço: sem elas não há como detectar a chegada pelo GPS. */
+  latitude?: number | null;
+  longitude?: number | null;
 }
 
 export interface MetricsEventInput {
@@ -43,6 +61,8 @@ export interface MetricsEventInput {
   type: string;
   occurred_at: Date;
   occurrence_type?: string | null;
+  /** manual, auto ou suggested. Ausente = manual. */
+  source?: string | null;
 }
 
 export interface MetricsPingInput {
@@ -245,6 +265,88 @@ export function idleStops(
   return paradas;
 }
 
+/** Uma permanência do veículo no raio de uma parada, segundo o GPS. */
+export interface StopVisit {
+  /** Primeira leitura dentro do raio de chegada. */
+  arrival: Date;
+  /** Última leitura antes de se afastar além do raio de saída (ou a última do rastro). */
+  departure: Date;
+}
+
+/**
+ * Quando o veículo esteve no endereço da parada, pelo rastro de GPS.
+ *
+ * Uma visita começa na primeira leitura a até `ARRIVAL_RADIUS_M` e termina
+ * na última antes de uma leitura além de `DEPARTURE_RADIUS_M`. Só conta se
+ * durou pelo menos `MIN_DWELL_MS` (passar em frente não é chegar). Um buraco
+ * de leitura maior que `MAX_PING_GAP_MS` também encerra a visita: não dá
+ * para afirmar que ele continuou lá.
+ *
+ * Serve de prova quando o entregador esquece o aplicativo: o painel mostra a
+ * chegada e a saída detectadas ao lado do que foi registrado.
+ */
+export function detectStopVisits(
+  pings: MetricsPingInput[],
+  stop: { latitude: number; longitude: number },
+): StopVisit[] {
+  const visitas: StopVisit[] = [];
+  let chegada: MetricsPingInput | null = null;
+  let ultimaDentro: MetricsPingInput | null = null;
+
+  const fechar = () => {
+    if (
+      chegada &&
+      ultimaDentro &&
+      ultimaDentro.recorded_at.getTime() - chegada.recorded_at.getTime() >= MIN_DWELL_MS
+    ) {
+      visitas.push({ arrival: chegada.recorded_at, departure: ultimaDentro.recorded_at });
+    }
+    chegada = null;
+    ultimaDentro = null;
+  };
+
+  for (const ponto of usablePings(pings)) {
+    const distancia = haversineMeters(ponto, stop);
+    if (
+      ultimaDentro &&
+      ponto.recorded_at.getTime() - ultimaDentro.recorded_at.getTime() > MAX_PING_GAP_MS
+    ) {
+      fechar();
+    }
+    if (chegada) {
+      if (distancia > DEPARTURE_RADIUS_M) fechar();
+      else if (distancia <= ARRIVAL_RADIUS_M) ultimaDentro = ponto;
+    } else if (distancia <= ARRIVAL_RADIUS_M) {
+      chegada = ponto;
+      ultimaDentro = ponto;
+    }
+  }
+  fechar();
+
+  return visitas;
+}
+
+/**
+ * A visita que corresponde ao atendimento: a que contém a baixa ou, sem
+ * baixa, a mais longa. O mesmo endereço pode ser visitado duas vezes na rota
+ * (passou, voltou depois); a baixa diz qual delas foi a entrega.
+ */
+export function pickStopVisit(visits: StopVisit[], completedAt: Date | null): StopVisit | null {
+  if (visits.length === 0) return null;
+  const duracao = (v: StopVisit) => v.departure.getTime() - v.arrival.getTime();
+  if (completedAt) {
+    const instante = completedAt.getTime();
+    const distanciaDaBaixa = (v: StopVisit) =>
+      instante < v.arrival.getTime()
+        ? v.arrival.getTime() - instante
+        : instante > v.departure.getTime()
+          ? instante - v.departure.getTime()
+          : 0;
+    return [...visits].sort((a, b) => distanciaDaBaixa(a) - distanciaDaBaixa(b) || duracao(b) - duracao(a))[0];
+  }
+  return [...visits].sort((a, b) => duracao(b) - duracao(a))[0];
+}
+
 /** Soma do tempo parado fora das paradas de entrega; null sem rastro suficiente. */
 export function idleTimeMs(
   pings: MetricsPingInput[],
@@ -281,8 +383,19 @@ export function computeRouteMetrics(rawInput: MetricsInput): MetricsResult {
       .reverse()
       .find((event) => event.type === 'delivered' || event.type === 'failed');
 
-    // Sem "cheguei", a própria baixa é o melhor registro de quando ele esteve lá.
-    const actualArrival = arrived?.occurred_at ?? final?.occurred_at ?? null;
+    const completedAt = final?.occurred_at ?? null;
+    const visita =
+      stop.latitude != null && stop.longitude != null
+        ? pickStopVisit(
+            detectStopVisits(input.pings, { latitude: stop.latitude, longitude: stop.longitude }),
+            completedAt,
+          )
+        : null;
+
+    // Sem "cheguei", a chegada detectada pelo GPS é o melhor registro de
+    // quando ele esteve lá; sem rastro, a própria baixa.
+    const chegadaInicio = arrived?.occurred_at ?? visita?.arrival ?? null;
+    const actualArrival = chegadaInicio ?? completedAt;
     const plannedArrival = stop.planned_arrival ? new Date(stop.planned_arrival) : null;
     const plannedValido = plannedArrival && !Number.isNaN(plannedArrival.getTime());
 
@@ -295,12 +408,18 @@ export function computeRouteMetrics(rawInput: MetricsInput): MetricsResult {
           ? minutes(actualArrival.getTime() - plannedArrival.getTime())
           : null,
       service_min:
-        arrived && final ? minutes(final.occurred_at.getTime() - arrived.occurred_at.getTime()) : null,
+        chegadaInicio && final && final.occurred_at >= chegadaInicio
+          ? minutes(final.occurred_at.getTime() - chegadaInicio.getTime())
+          : null,
       occurrence_type: final?.type === 'failed' ? (final.occurrence_type ?? null) : null,
       window:
-        arrived && final
-          ? { start: arrived.occurred_at.getTime(), end: final.occurred_at.getTime() }
+        chegadaInicio && final && final.occurred_at >= chegadaInicio
+          ? { start: chegadaInicio.getTime(), end: final.occurred_at.getTime() }
           : null,
+      detected_arrival: visita?.arrival ?? null,
+      detected_departure: visita?.departure ?? null,
+      arrival_source: arrived ? (arrived.source ?? 'manual') : visita ? 'detected' : null,
+      completion_source: final ? (final.source ?? 'manual') : null,
     };
   });
 
@@ -322,6 +441,10 @@ export function computeRouteMetrics(rawInput: MetricsInput): MetricsResult {
     delay_min: item.delay_min,
     service_min: item.service_min,
     occurrence_type: item.occurrence_type,
+    detected_arrival: item.detected_arrival?.toISOString() ?? null,
+    detected_departure: item.detected_departure?.toISOString() ?? null,
+    arrival_source: item.arrival_source,
+    completion_source: item.completion_source,
   }));
 
   // Fora de ordem = visitadas − maior subsequência crescente da sequência

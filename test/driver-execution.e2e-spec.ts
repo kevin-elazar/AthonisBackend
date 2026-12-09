@@ -238,6 +238,30 @@ describe('Execução da rota pelo aplicativo (e2e)', () => {
     ).expect(400);
   });
 
+  it('chegada automática e baixa com horário sugerido ficam marcadas na comparação', async () => {
+    const { route, orders, base } = await novaRota(1);
+    await post(`${base}/start`, evento(0)).expect(200);
+    await post(`${base}/stops/${orders[0].order_id}/arrive`, evento(10, { source: 'auto' })).expect(200);
+    await post(`${base}/stops/${orders[0].order_id}/deliver`, evento(18, { source: 'suggested' })).expect(200);
+    await post(`${base}/finish`, evento(30)).expect(200);
+
+    const res = await http()
+      .get(`/analytics/routes/${route.route_id}/comparison`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(res.body.stops[0]).toMatchObject({
+      arrival_source: 'auto',
+      completion_source: 'suggested',
+      service_min: 8,
+    });
+  });
+
+  it('recusa origem de evento desconhecida', async () => {
+    const { orders, base } = await novaRota(1);
+    await post(`${base}/start`, evento(0)).expect(200);
+    await post(`${base}/stops/${orders[0].order_id}/arrive`, evento(5, { source: 'robo' })).expect(400);
+  });
+
   it('recusa baixa em rota que não foi iniciada', async () => {
     const { orders, base } = await novaRota(1);
 

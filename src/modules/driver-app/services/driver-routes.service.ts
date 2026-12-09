@@ -645,6 +645,7 @@ export class DriverRoutesService {
       accuracy_m: dto.accuracy_m,
       occurred_at: occurredAt,
       client_event_id: dto.client_event_id,
+      source: dto.source ?? 'manual',
       ...extra,
     });
   }

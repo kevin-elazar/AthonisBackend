@@ -79,12 +79,15 @@ export class RouteMetricsService {
         status: order.status,
         planned_sequence: order.stop_sequence ?? null,
         planned_arrival: plannedArrival.get(order.order_id) ?? null,
+        latitude: order.delivery_latitude ?? null,
+        longitude: order.delivery_longitude ?? null,
       })),
       events: events.map((event) => ({
         order_id: event.order_id,
         type: event.type,
         occurred_at: toDate(event.occurred_at) ?? new Date(0),
         occurrence_type: event.occurrence_type,
+        source: event.source,
       })),
       pings: pings.map((ping) => ({
         latitude: ping.latitude,

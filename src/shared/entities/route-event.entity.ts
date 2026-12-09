@@ -1,6 +1,6 @@
 import { DATETIME_TYPE } from "../../database/column-types";
 import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, Index } from 'typeorm';
-import { OccurrenceType, RouteEventType } from '../domain/enums';
+import { EventSource, OccurrenceType, RouteEventType } from '../domain/enums';
 
 /**
  * Um fato registrado pelo entregador em campo: saída, chegada a uma parada,
@@ -60,6 +60,14 @@ export class RouteEvent {
    */
   @Column({ type: DATETIME_TYPE })
   occurred_at: Date;
+
+  /**
+   * Toque do entregador (manual), registro automático pelo GPS (auto) ou
+   * horário sugerido pelo aplicativo e confirmado por ele (suggested). O
+   * painel mostra a diferença: um horário automático não é um toque.
+   */
+  @Column({ type: 'varchar', length: 12, default: 'manual' })
+  source: EventSource;
 
   /** Hora em que o servidor recebeu. A diferença para `occurred_at` mede o atraso de sincronização. */
   @CreateDateColumn({ type: DATETIME_TYPE })

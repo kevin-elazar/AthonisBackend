@@ -413,6 +413,12 @@ export class AnalyticsService {
           completed_at: execution?.completed_at ?? toIso(order.delivered_at),
           delay_min: execution?.delay_min ?? null,
           service_min: execution?.service_min ?? null,
+          // O que o GPS diz, ao lado do que foi registrado: prova da visita
+          // mesmo quando o entregador esquece o aplicativo.
+          detected_arrival: execution?.detected_arrival ?? null,
+          detected_departure: execution?.detected_departure ?? null,
+          arrival_source: execution?.arrival_source ?? null,
+          completion_source: execution?.completion_source ?? null,
           occurrence_type: final?.type === 'failed' ? (final.occurrence_type ?? 'other') : null,
           notes: final?.notes ?? null,
           // Onde o entregador estava ao dar a baixa — pode não ser o endereço da parada.

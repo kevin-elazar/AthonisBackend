@@ -11,7 +11,12 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
-import { OCCURRENCE_TYPES, OccurrenceType } from '../../../shared/domain/enums';
+import {
+  EVENT_SOURCES,
+  EventSource,
+  OCCURRENCE_TYPES,
+  OccurrenceType,
+} from '../../../shared/domain/enums';
 
 /**
  * O que todo registro vindo do aparelho carrega.
@@ -51,6 +56,17 @@ export class DriverEventDto {
   @IsNumber()
   @Min(0)
   accuracy_m?: number;
+
+  @ApiProperty({
+    required: false,
+    enum: EVENT_SOURCES,
+    default: 'manual',
+    description:
+      'manual: toque do entregador; auto: chegada detectada pelo GPS; suggested: horário sugerido pelo app e confirmado pelo entregador',
+  })
+  @IsOptional()
+  @IsIn(EVENT_SOURCES, { message: `source deve ser um de: ${EVENT_SOURCES.join(', ')}` })
+  source?: EventSource;
 }
 
 export class DeliverStopDto extends DriverEventDto {
