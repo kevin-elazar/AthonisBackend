@@ -24,8 +24,12 @@ const DEFAULT_PERIOD_DAYS = 30;
 /** Chegada até este atraso ainda conta como pontual. */
 const ON_TIME_TOLERANCE_MIN = 15;
 
-/** Teto de pontos devolvidos para desenhar o trajeto de uma rota. */
-const MAX_PATH_POINTS = 500;
+/**
+ * Teto de pontos devolvidos para desenhar o trajeto de uma rota. Com o GPS a
+ * cada 5 s, uma rota de 3 h tem cerca de 2.200 pontos; com teto de 500, o mapa
+ * pulava 4 de cada 5 e o trajeto voltava a cortar quarteirões.
+ */
+const MAX_PATH_POINTS = 3000;
 
 /** Rotas concluídas sem consolidação que uma única consulta do painel aceita consolidar. */
 const MAX_LAZY_CONSOLIDATIONS = 50;
